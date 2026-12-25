@@ -174,8 +174,9 @@ window.MySpace = window.MySpace || {};
         if (isEdit) {
           root.querySelector('#ev-delete').addEventListener('click', () => {
             confirmDelete(`Event: "${event.title}"`, () => {
-              NS.Store.deleteEvent(event.id);
-              toast('Event deleted');
+              NS.Store.deleteEvent(event.id)
+                .then(() => toast('Event deleted'))
+                .catch(() => {});
             });
           });
         }
@@ -207,13 +208,10 @@ window.MySpace = window.MySpace || {};
             return;
           }
 
-          if (isEdit) {
-            NS.Store.updateEvent(event.id, { title, date, startTime, endTime, category, color, description });
-            toast('Event updated');
-          } else {
-            NS.Store.addEvent({ title, date, startTime, endTime, category, color, description });
-            toast('Event added to your calendar');
-          }
+          const op = isEdit
+            ? NS.Store.updateEvent(event.id, { title, date, startTime, endTime, category, color, description })
+            : NS.Store.addEvent({ title, date, startTime, endTime, category, color, description });
+          op.then(() => toast(isEdit ? 'Event updated' : 'Event added to your calendar')).catch(() => {});
           closeModal();
         });
       },
@@ -282,8 +280,9 @@ window.MySpace = window.MySpace || {};
         if (isEdit) {
           root.querySelector('#tk-delete').addEventListener('click', () => {
             confirmDelete(`Task: "${task.name}"`, () => {
-              NS.Store.deleteTask(task.id);
-              toast('Task deleted');
+              NS.Store.deleteTask(task.id)
+                .then(() => toast('Task deleted'))
+                .catch(() => {});
             });
           });
         }
@@ -304,13 +303,10 @@ window.MySpace = window.MySpace || {};
             category: root.querySelector('#tk-cat').value,
             status: root.querySelector('#tk-status').value,
           };
-          if (isEdit) {
-            NS.Store.updateTask(task.id, payload);
-            toast('Task updated');
-          } else {
-            NS.Store.addTask(payload);
-            toast('Task added');
-          }
+          const op = isEdit
+            ? NS.Store.updateTask(task.id, payload)
+            : NS.Store.addTask(payload);
+          op.then(() => toast(isEdit ? 'Task updated' : 'Task added')).catch(() => {});
           closeModal();
         });
       },
@@ -407,18 +403,22 @@ window.MySpace = window.MySpace || {};
           const newCatInput = root.querySelector('#tx-new-cat');
           const name = newCatInput.value.trim();
           if (!name) return;
-          NS.Store.addFinanceCategory(typeInput.value, name);
+          NS.Store.addFinanceCategory(typeInput.value, name)
+            .then((ok) => {
+              if (ok) toast(`Category "${name}" added`);
+            })
+            .catch(() => {});
           populateCats(typeInput.value, name);
           newCatInput.value = '';
-          toast(`Category "${name}" added`);
         });
 
         root.querySelector('#tx-cancel').addEventListener('click', closeModal);
         if (isEdit) {
           root.querySelector('#tx-delete').addEventListener('click', () => {
             confirmDelete(`Transaction: "${tx.description || tx.category}" (${formatCurrency(tx.amount)})`, () => {
-              NS.Store.deleteTransaction(tx.id);
-              toast('Transaction deleted');
+              NS.Store.deleteTransaction(tx.id)
+                .then(() => toast('Transaction deleted'))
+                .catch(() => {});
             });
           });
         }
@@ -446,13 +446,10 @@ window.MySpace = window.MySpace || {};
             description: root.querySelector('#tx-desc').value.trim(),
             paymentMethod: root.querySelector('#tx-method').value.trim(),
           };
-          if (isEdit) {
-            NS.Store.updateTransaction(tx.id, payload);
-            toast('Transaction updated');
-          } else {
-            NS.Store.addTransaction(payload);
-            toast(payload.type === 'income' ? 'Income recorded' : 'Expense recorded');
-          }
+          const op = isEdit
+            ? NS.Store.updateTransaction(tx.id, payload)
+            : NS.Store.addTransaction(payload);
+          op.then(() => toast(isEdit ? 'Transaction updated' : (payload.type === 'income' ? 'Income recorded' : 'Expense recorded'))).catch(() => {});
           closeModal();
         });
       },
@@ -602,8 +599,9 @@ window.MySpace = window.MySpace || {};
         if (isEdit) {
           root.querySelector('#nt-delete').addEventListener('click', () => {
             confirmDelete(`Note: "${note.title}"`, () => {
-              NS.Store.deleteNote(note.id);
-              toast('Note deleted');
+              NS.Store.deleteNote(note.id)
+                .then(() => toast('Note deleted'))
+                .catch(() => {});
             });
           });
         }
@@ -626,13 +624,10 @@ window.MySpace = window.MySpace || {};
             color: colorInput.value,
             pinned: root.querySelector('#nt-pin').checked,
           };
-          if (isEdit) {
-            NS.Store.updateNote(note.id, payload);
-            toast('Note saved');
-          } else {
-            NS.Store.addNote(payload);
-            toast('Note created');
-          }
+          const op = isEdit
+            ? NS.Store.updateNote(note.id, payload)
+            : NS.Store.addNote(payload);
+          op.then(() => toast(isEdit ? 'Note saved' : 'Note created')).catch(() => {});
           closeModal();
         });
       },
@@ -675,8 +670,7 @@ window.MySpace = window.MySpace || {};
             title: root.querySelector('#goal-title').value.trim(),
             note: root.querySelector('#goal-note').value.trim(),
             progress: Number(slider.value),
-          });
-          toast('Monthly goal updated');
+          }).then(() => toast('Monthly goal updated')).catch(() => {});
           closeModal();
         });
       },
