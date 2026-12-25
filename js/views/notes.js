@@ -142,8 +142,9 @@ window.MySpace.Views = window.MySpace.Views || {};
         const note = NS.Store.getState().notes.find((n) => n.id === btn.getAttribute('data-del-note'));
         if (note) {
           NS.Modals.confirmDelete(`Note: "${note.title}"`, () => {
-            NS.Store.deleteNote(note.id);
-            NS.Modals.toast('Note deleted');
+            NS.Store.deleteNote(note.id)
+              .then(() => NS.Modals.toast('Note deleted'))
+              .catch(() => {});
           });
         }
       });
