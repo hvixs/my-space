@@ -1,11 +1,13 @@
 /* ==========================================================================
-   MY SPACE — Persistent LocalStorage Store & Full CRUD
+   MY SPACE — Unified Store (Cloud Firestore Sync + Safe Local Backup)
    ========================================================================== */
 
 window.MySpace = window.MySpace || {};
 
 (function (NS) {
   const STORAGE_KEY = 'my_space_state_v1';
+  const DRAFT_KEY = 'my_space_quick_note_draft';
+  const BACKUP_KEY = 'my_space_local_backup_v1';
 
   const DEFAULT_EVENT_CATEGORIES = ['Work', 'Study', 'Personal', 'Meeting', 'Other'];
   const DEFAULT_TASK_CATEGORIES = ['Work', 'Study', 'Personal', 'Shopping', 'Other'];
@@ -22,6 +24,32 @@ window.MySpace = window.MySpace || {};
     'Subscriptions',
     'Other',
   ];
+
+  function createEmptyState() {
+    return {
+      settings: {
+        name: '',
+        currency: 'UAH',
+        dateFormat: 'DD.MM.YYYY',
+      },
+      monthlyGoal: {
+        title: '',
+        progress: 0,
+        note: '',
+      },
+      financeConfig: {
+        monthlyBudget: 10000,
+        categoryBudgets: {},
+        incomeCategories: [...DEFAULT_INCOME_CATEGORIES],
+        expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
+      },
+      quickNoteDraft: '',
+      events: [],
+      tasks: [],
+      transactions: [],
+      notes: [],
+    };
+  }
 
   function createDemoState() {
     const { getTodayISO, addDaysISO, getCurrentMonthKey, getMonthKeyOffset, uid } = NS.Utils;
@@ -55,6 +83,7 @@ window.MySpace = window.MySpace || {};
         incomeCategories: [...DEFAULT_INCOME_CATEGORIES],
         expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
       },
+      quickNoteDraft: '',
       events: [
         {
           id: uid('ev'),
@@ -232,7 +261,6 @@ window.MySpace = window.MySpace || {};
           description: 'New stationery & workbook',
           paymentMethod: 'Cash',
         },
-        /* Previous months for a lively bar chart */
         {
           id: uid('tx'),
           type: 'income',
@@ -327,34 +355,9 @@ window.MySpace = window.MySpace || {};
     };
   }
 
-  function createEmptyState() {
-    return {
-      settings: {
-        name: '',
-        currency: 'UAH',
-        dateFormat: 'DD.MM.YYYY',
-      },
-      monthlyGoal: {
-        title: '',
-        progress: 0,
-        note: '',
-      },
-      financeConfig: {
-        monthlyBudget: 10000,
-        categoryBudgets: {},
-        incomeCategories: [...DEFAULT_INCOME_CATEGORIES],
-        expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
-      },
-      events: [],
-      tasks: [],
-      transactions: [],
-      notes: [],
-    };
-  }
-
   function normalizeState(raw) {
     const base = createEmptyState();
-    if (!raw || typeof raw !== 'object') return createDemoState();
+    if (!raw || typeof raw !== 'object') return base;
     return {
       settings: { ...base.settings, ...(raw.settings || {}) },
       monthlyGoal: { ...base.monthlyGoal, ...(raw.monthlyGoal || {}) },
@@ -368,6 +371,7 @@ window.MySpace = window.MySpace || {};
           ? raw.financeConfig.expenseCategories
           : [...DEFAULT_EXPENSE_CATEGORIES],
       },
+      quickNoteDraft: typeof raw.quickNoteDraft === 'string' ? raw.quickNoteDraft : '',
       events: Array.isArray(raw.events) ? raw.events : [],
       tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
       transactions: Array.isArray(raw.transactions) ? raw.transactions : [],
@@ -375,30 +379,12 @@ window.MySpace = window.MySpace || {};
     };
   }
 
-  let state = null;
+  let state = createEmptyState();
+  let cloudMode = false;
   const listeners = new Set();
 
-  function load() {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        state = normalizeState(JSON.parse(saved));
-        return;
-      }
-    } catch (e) {
-      console.warn('Could not read saved state, using demo data:', e);
-    }
-    state = createDemoState();
-    save(false);
-  }
-
-  function save(notify = true) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      console.warn('Could not save state to localStorage:', e);
-    }
-    if (notify) listeners.forEach((fn) => fn(state));
+  function notify() {
+    listeners.forEach((fn) => fn(state));
   }
 
   function subscribe(fn) {
@@ -406,15 +392,187 @@ window.MySpace = window.MySpace || {};
     return () => listeners.delete(fn);
   }
 
+  function setCloudMode(enabled) {
+    cloudMode = Boolean(enabled);
+  }
+
+  function isCloudMode() {
+    return cloudMode;
+  }
+
+  function clearInMemoryState() {
+    state = createEmptyState();
+    notify();
+  }
+
+  function loadLocalPreview() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        state = normalizeState(JSON.parse(saved));
+        state.quickNoteDraft = localStorage.getItem(DRAFT_KEY) || state.quickNoteDraft || '';
+        notify();
+        return;
+      }
+    } catch (e) {
+      console.warn('Could not read localStorage, using demo preview:', e);
+    }
+    state = createDemoState();
+    saveLocalOnly(false);
+    notify();
+  }
+
+  function saveLocalOnly(shouldNotify = true) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(DRAFT_KEY, state.quickNoteDraft || '');
+    } catch (e) {
+      console.warn('Could not save state to localStorage:', e);
+    }
+    if (shouldNotify) notify();
+  }
+
   function getState() {
-    if (!state) load();
     return state;
+  }
+
+  /* ---- Remote Snapshot Appliers (called by NS.Cloud onSnapshot) ---- */
+  function applyRemoteProfile(profile) {
+    const base = createEmptyState();
+    state = {
+      ...state,
+      settings: { ...base.settings, ...(profile.settings || {}) },
+      monthlyGoal: { ...base.monthlyGoal, ...(profile.monthlyGoal || {}) },
+      financeConfig: {
+        monthlyBudget: Number(profile.financeConfig?.monthlyBudget ?? base.financeConfig.monthlyBudget) || 0,
+        categoryBudgets: { ...(profile.financeConfig?.categoryBudgets || {}) },
+        incomeCategories: Array.isArray(profile.financeConfig?.incomeCategories) && profile.financeConfig.incomeCategories.length
+          ? profile.financeConfig.incomeCategories
+          : [...DEFAULT_INCOME_CATEGORIES],
+        expenseCategories: Array.isArray(profile.financeConfig?.expenseCategories) && profile.financeConfig.expenseCategories.length
+          ? profile.financeConfig.expenseCategories
+          : [...DEFAULT_EXPENSE_CATEGORIES],
+      },
+      quickNoteDraft: typeof profile.quickNoteDraft === 'string' ? profile.quickNoteDraft : state.quickNoteDraft,
+    };
+    notify();
+  }
+
+  function applyRemoteCollection(colName, items) {
+    if (!['events', 'tasks', 'transactions', 'notes'].includes(colName)) return;
+    const sorted = [...items].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    state = { ...state, [colName]: sorted };
+    notify();
+  }
+
+  /* ---- Safe Cloud/Local Write Helper ---- */
+  function reportWriteError(err) {
+    if (NS.Modals && NS.Modals.toast) {
+      NS.Modals.toast(`Cloud save failed: ${err?.message || 'Unknown error'}`);
+    }
+  }
+
+  function persistItem(colName, item, previousList, isDelete = false) {
+    if (!cloudMode) {
+      saveLocalOnly();
+      return Promise.resolve();
+    }
+    notify();
+    const op = isDelete
+      ? NS.Cloud.deleteItem(colName, item.id)
+      : NS.Cloud.saveItem(colName, item);
+
+    return op.catch((err) => {
+      // Revert optimistic local change on failure — never silently pretend it saved!
+      state = { ...state, [colName]: previousList };
+      notify();
+      reportWriteError(err);
+      throw err;
+    });
+  }
+
+  function persistProfile(profilePatch, prevSnapshot) {
+    if (!cloudMode) {
+      saveLocalOnly();
+      return Promise.resolve();
+    }
+    notify();
+    return NS.Cloud.saveProfile(profilePatch).catch((err) => {
+      state = { ...state, ...prevSnapshot };
+      notify();
+      reportWriteError(err);
+      throw err;
+    });
+  }
+
+  /* ---- Local Backup & Migration Helpers ---- */
+  function getRawLocalData() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      const draft = localStorage.getItem(DRAFT_KEY) || '';
+      if (!saved && !draft) return null;
+      const parsed = saved ? normalizeState(JSON.parse(saved)) : createEmptyState();
+      if (draft) parsed.quickNoteDraft = draft;
+      const total = parsed.events.length + parsed.tasks.length + parsed.transactions.length + parsed.notes.length;
+      if (total === 0 && !draft && !parsed.monthlyGoal?.title) return null;
+      return parsed;
+    } catch (e) {
+      console.warn('Could not inspect local data:', e);
+      return null;
+    }
+  }
+
+  function ensureLocalBackup() {
+    try {
+      const existing = localStorage.getItem(BACKUP_KEY);
+      const rawState = localStorage.getItem(STORAGE_KEY);
+      const rawDraft = localStorage.getItem(DRAFT_KEY);
+      if (!existing && (rawState || rawDraft)) {
+        localStorage.setItem(
+          BACKUP_KEY,
+          JSON.stringify({
+            backedUpAt: new Date().toISOString(),
+            rawState: rawState ? JSON.parse(rawState) : null,
+            quickNoteDraft: rawDraft || '',
+          })
+        );
+      }
+      return true;
+    } catch (e) {
+      console.warn('Could not create local backup:', e);
+      return false;
+    }
+  }
+
+  function getBackupInfo() {
+    try {
+      const b = localStorage.getItem(BACKUP_KEY);
+      return b ? JSON.parse(b) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function markMigrationVerified(uid) {
+    try {
+      localStorage.setItem(`my_space_migration_verified_${uid}`, new Date().toISOString());
+    } catch (_) {}
+  }
+
+  function isMigrationVerified(uid) {
+    try {
+      return localStorage.getItem(`my_space_migration_verified_${uid}`);
+    } catch (_) {
+      return null;
+    }
   }
 
   /* ---- Events CRUD ---- */
   function addEvent(data) {
+    const prev = [...state.events];
+    const nowIso = new Date().toISOString();
     const ev = {
-      id: NS.Utils.uid('ev'),
+      id: data.id || NS.Utils.uid('ev'),
       title: data.title.trim(),
       date: data.date,
       startTime: data.startTime || '',
@@ -422,126 +580,169 @@ window.MySpace = window.MySpace || {};
       category: data.category || 'Personal',
       color: data.color || NS.Utils.EVENT_CAT_COLORS[data.category] || '#E8C7CC',
       description: (data.description || '').trim(),
+      createdAt: data.createdAt || nowIso,
+      updatedAt: nowIso,
     };
-    state.events.push(ev);
-    save();
-    return ev;
+    state = { ...state, events: [ev, ...state.events] };
+    return persistItem('events', ev, prev).then(() => ev);
   }
 
   function updateEvent(id, patch) {
-    const idx = state.events.findIndex((e) => e.id === id);
-    if (idx === -1) return null;
-    state.events[idx] = { ...state.events[idx], ...patch };
-    save();
-    return state.events[idx];
+    const prev = [...state.events];
+    const existing = state.events.find((e) => e.id === id);
+    if (!existing) return Promise.resolve(null);
+    const updated = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+    state = { ...state, events: state.events.map((e) => (e.id === id ? updated : e)) };
+    return persistItem('events', updated, prev).then(() => updated);
   }
 
   function deleteEvent(id) {
-    state.events = state.events.filter((e) => e.id !== id);
-    save();
+    const prev = [...state.events];
+    const existing = state.events.find((e) => e.id === id);
+    if (!existing) return Promise.resolve();
+    state = { ...state, events: state.events.filter((e) => e.id !== id) };
+    return persistItem('events', existing, prev, true);
   }
 
   /* ---- Tasks CRUD ---- */
   function addTask(data) {
+    const prev = [...state.tasks];
+    const nowIso = new Date().toISOString();
     const tk = {
-      id: NS.Utils.uid('tk'),
+      id: data.id || NS.Utils.uid('tk'),
       name: data.name.trim(),
       description: (data.description || '').trim(),
       dueDate: data.dueDate || '',
       priority: data.priority || 'Medium',
       category: data.category || 'Personal',
       status: data.status || 'To do',
-      createdAt: NS.Utils.getTodayISO(),
+      createdAt: data.createdAt || nowIso,
+      updatedAt: nowIso,
     };
-    state.tasks.unshift(tk);
-    save();
-    return tk;
+    state = { ...state, tasks: [tk, ...state.tasks] };
+    return persistItem('tasks', tk, prev).then(() => tk);
   }
 
   function updateTask(id, patch) {
-    const idx = state.tasks.findIndex((t) => t.id === id);
-    if (idx === -1) return null;
-    state.tasks[idx] = { ...state.tasks[idx], ...patch };
-    save();
-    return state.tasks[idx];
+    const prev = [...state.tasks];
+    const existing = state.tasks.find((t) => t.id === id);
+    if (!existing) return Promise.resolve(null);
+    const updated = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+    state = { ...state, tasks: state.tasks.map((t) => (t.id === id ? updated : t)) };
+    return persistItem('tasks', updated, prev).then(() => updated);
   }
 
   function toggleTaskDone(id) {
-    const tk = state.tasks.find((t) => t.id === id);
-    if (!tk) return;
-    tk.status = tk.status === 'Done' ? 'To do' : 'Done';
-    save();
+    const existing = state.tasks.find((t) => t.id === id);
+    if (!existing) return Promise.resolve();
+    return updateTask(id, { status: existing.status === 'Done' ? 'To do' : 'Done' });
   }
 
   function deleteTask(id) {
-    state.tasks = state.tasks.filter((t) => t.id !== id);
-    save();
+    const prev = [...state.tasks];
+    const existing = state.tasks.find((t) => t.id === id);
+    if (!existing) return Promise.resolve();
+    state = { ...state, tasks: state.tasks.filter((t) => t.id !== id) };
+    return persistItem('tasks', existing, prev, true);
   }
 
   /* ---- Transactions CRUD ---- */
   function addTransaction(data) {
+    const prev = [...state.transactions];
+    const nowIso = new Date().toISOString();
     const tx = {
-      id: NS.Utils.uid('tx'),
+      id: data.id || NS.Utils.uid('tx'),
       type: data.type === 'income' ? 'income' : 'expense',
       amount: Math.max(0, Number(data.amount) || 0),
       category: data.category || 'Other',
       date: data.date || NS.Utils.getTodayISO(),
       description: (data.description || '').trim(),
       paymentMethod: (data.paymentMethod || '').trim(),
+      createdAt: data.createdAt || nowIso,
+      updatedAt: nowIso,
     };
-    state.transactions.unshift(tx);
-    save();
-    return tx;
+    state = { ...state, transactions: [tx, ...state.transactions] };
+    return persistItem('transactions', tx, prev).then(() => tx);
   }
 
   function updateTransaction(id, patch) {
-    const idx = state.transactions.findIndex((t) => t.id === id);
-    if (idx === -1) return null;
-    state.transactions[idx] = {
-      ...state.transactions[idx],
+    const prev = [...state.transactions];
+    const existing = state.transactions.find((t) => t.id === id);
+    if (!existing) return Promise.resolve(null);
+    const updated = {
+      ...existing,
       ...patch,
-      amount: patch.amount !== undefined ? Math.max(0, Number(patch.amount) || 0) : state.transactions[idx].amount,
+      amount: patch.amount !== undefined ? Math.max(0, Number(patch.amount) || 0) : existing.amount,
+      updatedAt: new Date().toISOString(),
     };
-    save();
-    return state.transactions[idx];
+    state = { ...state, transactions: state.transactions.map((t) => (t.id === id ? updated : t)) };
+    return persistItem('transactions', updated, prev).then(() => updated);
   }
 
   function deleteTransaction(id) {
-    state.transactions = state.transactions.filter((t) => t.id !== id);
-    save();
+    const prev = [...state.transactions];
+    const existing = state.transactions.find((t) => t.id === id);
+    if (!existing) return Promise.resolve();
+    state = { ...state, transactions: state.transactions.filter((t) => t.id !== id) };
+    return persistItem('transactions', existing, prev, true);
   }
 
   function addFinanceCategory(type, name) {
     const clean = (name || '').trim();
-    if (!clean) return false;
+    if (!clean) return Promise.resolve(false);
     const key = type === 'income' ? 'incomeCategories' : 'expenseCategories';
-    if (!state.financeConfig[key].some((c) => c.toLowerCase() === clean.toLowerCase())) {
-      state.financeConfig[key].push(clean);
-      save();
-      return true;
+    if (state.financeConfig[key].some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      return Promise.resolve(false);
     }
-    return false;
+    const prev = { financeConfig: { ...state.financeConfig } };
+    const nextCfg = {
+      ...state.financeConfig,
+      [key]: [...state.financeConfig[key], clean],
+    };
+    state = { ...state, financeConfig: nextCfg };
+    return persistProfile({ financeConfig: nextCfg }, prev).then(() => true);
+  }
+
+  function setBudgets(monthlyBudget, categoryBudgets) {
+    const prev = { financeConfig: { ...state.financeConfig, categoryBudgets: { ...state.financeConfig.categoryBudgets } } };
+    const cleanBudgets = {};
+    Object.entries(categoryBudgets || {}).forEach(([cat, amount]) => {
+      const val = Math.max(0, Number(amount) || 0);
+      if (val > 0) cleanBudgets[cat] = val;
+    });
+    const nextCfg = {
+      ...state.financeConfig,
+      monthlyBudget: Math.max(0, Number(monthlyBudget) || 0),
+      categoryBudgets: cleanBudgets,
+    };
+    state = { ...state, financeConfig: nextCfg };
+    return persistProfile({ financeConfig: nextCfg }, prev);
   }
 
   function setMonthlyBudget(amount) {
-    state.financeConfig.monthlyBudget = Math.max(0, Number(amount) || 0);
-    save();
+    const prev = { financeConfig: { ...state.financeConfig } };
+    const nextCfg = { ...state.financeConfig, monthlyBudget: Math.max(0, Number(amount) || 0) };
+    state = { ...state, financeConfig: nextCfg };
+    return persistProfile({ financeConfig: nextCfg }, prev);
   }
 
   function setCategoryBudget(category, amount) {
+    const prev = { financeConfig: { ...state.financeConfig, categoryBudgets: { ...state.financeConfig.categoryBudgets } } };
+    const nextBudgets = { ...state.financeConfig.categoryBudgets };
     const val = Math.max(0, Number(amount) || 0);
-    if (val === 0) {
-      delete state.financeConfig.categoryBudgets[category];
-    } else {
-      state.financeConfig.categoryBudgets[category] = val;
-    }
-    save();
+    if (val === 0) delete nextBudgets[category];
+    else nextBudgets[category] = val;
+    const nextCfg = { ...state.financeConfig, categoryBudgets: nextBudgets };
+    state = { ...state, financeConfig: nextCfg };
+    return persistProfile({ financeConfig: nextCfg }, prev);
   }
 
   /* ---- Notes CRUD ---- */
   function addNote(data) {
+    const prev = [...state.notes];
+    const nowIso = new Date().toISOString();
     const note = {
-      id: NS.Utils.uid('nt'),
+      id: data.id || NS.Utils.uid('nt'),
       title: data.title.trim(),
       type: data.type === 'checklist' ? 'checklist' : 'text',
       content: (data.content || '').trim(),
@@ -550,78 +751,130 @@ window.MySpace = window.MySpace || {};
       color: data.color || '#EFE2AE',
       pinned: Boolean(data.pinned),
       createdAt: data.createdAt || NS.Utils.getTodayISO(),
+      updatedAt: nowIso,
     };
-    state.notes.unshift(note);
-    save();
-    return note;
+    state = { ...state, notes: [note, ...state.notes] };
+    return persistItem('notes', note, prev).then(() => note);
   }
 
   function updateNote(id, patch) {
-    const idx = state.notes.findIndex((n) => n.id === id);
-    if (idx === -1) return null;
-    state.notes[idx] = { ...state.notes[idx], ...patch };
-    save();
-    return state.notes[idx];
+    const prev = [...state.notes];
+    const existing = state.notes.find((n) => n.id === id);
+    if (!existing) return Promise.resolve(null);
+    const updated = { ...existing, ...patch, updatedAt: new Date().toISOString() };
+    state = { ...state, notes: state.notes.map((n) => (n.id === id ? updated : n)) };
+    return persistItem('notes', updated, prev).then(() => updated);
   }
 
   function toggleNotePin(id) {
-    const note = state.notes.find((n) => n.id === id);
-    if (!note) return;
-    note.pinned = !note.pinned;
-    save();
+    const existing = state.notes.find((n) => n.id === id);
+    if (!existing) return Promise.resolve();
+    return updateNote(id, { pinned: !existing.pinned });
   }
 
   function toggleNoteChecklistItem(noteId, itemId) {
-    const note = state.notes.find((n) => n.id === noteId);
-    if (!note || !Array.isArray(note.items)) return;
-    const item = note.items.find((i) => i.id === itemId);
-    if (!item) return;
-    item.done = !item.done;
-    save();
+    const existing = state.notes.find((n) => n.id === noteId);
+    if (!existing || !Array.isArray(existing.items)) return Promise.resolve();
+    const nextItems = existing.items.map((it) => (it.id === itemId ? { ...it, done: !it.done } : it));
+    return updateNote(noteId, { items: nextItems });
   }
 
   function deleteNote(id) {
-    state.notes = state.notes.filter((n) => n.id !== id);
-    save();
+    const prev = [...state.notes];
+    const existing = state.notes.find((n) => n.id === id);
+    if (!existing) return Promise.resolve();
+    state = { ...state, notes: state.notes.filter((n) => n.id !== id) };
+    return persistItem('notes', existing, prev, true);
   }
 
-  /* ---- Goal & Settings ---- */
+  /* ---- Goal, Settings & Quick Note Draft ---- */
   function updateGoal(patch) {
-    state.monthlyGoal = {
+    const prev = { monthlyGoal: { ...state.monthlyGoal } };
+    const nextGoal = {
       ...state.monthlyGoal,
       ...patch,
       progress: Math.min(100, Math.max(0, Number(patch.progress ?? state.monthlyGoal.progress) || 0)),
     };
-    save();
+    state = { ...state, monthlyGoal: nextGoal };
+    return persistProfile({ monthlyGoal: nextGoal }, prev);
   }
 
   function updateSettings(patch) {
-    state.settings = { ...state.settings, ...patch };
-    save();
+    const prev = { settings: { ...state.settings } };
+    const nextSettings = { ...state.settings, ...patch };
+    state = { ...state, settings: nextSettings };
+    return persistProfile({ settings: nextSettings }, prev);
   }
 
-  /* ---- Export / Import / Reset ---- */
+  let draftTimer = null;
+  function setQuickNoteDraft(text) {
+    state = { ...state, quickNoteDraft: String(text || '') };
+    if (!cloudMode) {
+      try { localStorage.setItem(DRAFT_KEY, state.quickNoteDraft); } catch (_) {}
+      return;
+    }
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      NS.Cloud.saveQuickNoteDraft(state.quickNoteDraft).catch(reportWriteError);
+    }, 650);
+  }
+
+  /* ---- Export / Import (Merge-Safe!) / Reset ---- */
   function exportJSON() {
     return JSON.stringify(getState(), null, 2);
   }
 
-  function importJSON(jsonString) {
-    const parsed = JSON.parse(jsonString);
-    if (!parsed || typeof parsed !== 'object') throw new Error('Invalid JSON structure.');
-    state = normalizeState(parsed);
-    save();
+  async function importJSONMerge(jsonString) {
+    const parsed = normalizeState(JSON.parse(jsonString));
+    if (cloudMode) {
+      const plan = await NS.Cloud.computeMigrationPlan(parsed);
+      const verify = await NS.Cloud.executeMigration(parsed, plan);
+      return { added: plan.totalNew, skipped: plan.totalSkipped, verify };
+    }
+    // Local preview merge without overwriting existing items
+    ensureLocalBackup();
+    let added = 0;
+    let skipped = 0;
+    ['events', 'tasks', 'transactions', 'notes'].forEach((colName) => {
+      const existingIds = new Set(state[colName].map((i) => i.id));
+      for (const item of parsed[colName]) {
+        if (!item.id || existingIds.has(item.id)) {
+          skipped += 1;
+        } else {
+          state[colName].push(item);
+          existingIds.add(item.id);
+          added += 1;
+        }
+      }
+    });
+    saveLocalOnly();
+    return { added, skipped };
   }
 
-  function clearAllData() {
+  async function clearAllData() {
+    if (cloudMode) {
+      for (const colName of ['events', 'tasks', 'transactions', 'notes']) {
+        const items = [...state[colName]];
+        for (const item of items) {
+          await NS.Cloud.deleteItem(colName, item.id);
+        }
+      }
+      await NS.Cloud.saveProfile({
+        monthlyGoal: { title: '', progress: 0, note: '' },
+        quickNoteDraft: '',
+      });
+      return;
+    }
     const keepSettings = { ...state.settings };
     state = createEmptyState();
     state.settings = keepSettings;
-    save();
+    saveLocalOnly();
   }
 
   function loadDemoData() {
+    if (cloudMode) return; // Never silently seed fake demo records into real cloud account
     state = createDemoState();
-    save();
+    saveLocalOnly();
   }
 
   /* ---- Computed Finance Stats ---- */
@@ -646,9 +899,10 @@ window.MySpace = window.MySpace || {};
     return { totalBalance, income, expenses, savings, byCategory, transactions: filtered };
   }
 
-  load();
-
   NS.Store = {
+    STORAGE_KEY,
+    DRAFT_KEY,
+    BACKUP_KEY,
     DEFAULT_EVENT_CATEGORIES,
     DEFAULT_TASK_CATEGORIES,
     DEFAULT_NOTE_CATEGORIES,
@@ -656,6 +910,17 @@ window.MySpace = window.MySpace || {};
     DEFAULT_EXPENSE_CATEGORIES,
     getState,
     subscribe,
+    setCloudMode,
+    isCloudMode,
+    clearInMemoryState,
+    loadLocalPreview,
+    applyRemoteProfile,
+    applyRemoteCollection,
+    getRawLocalData,
+    ensureLocalBackup,
+    getBackupInfo,
+    markMigrationVerified,
+    isMigrationVerified,
     addEvent,
     updateEvent,
     deleteEvent,
@@ -667,6 +932,7 @@ window.MySpace = window.MySpace || {};
     updateTransaction,
     deleteTransaction,
     addFinanceCategory,
+    setBudgets,
     setMonthlyBudget,
     setCategoryBudget,
     addNote,
@@ -676,8 +942,9 @@ window.MySpace = window.MySpace || {};
     deleteNote,
     updateGoal,
     updateSettings,
+    setQuickNoteDraft,
     exportJSON,
-    importJSON,
+    importJSONMerge,
     clearAllData,
     loadDemoData,
     getFinanceSummary,
