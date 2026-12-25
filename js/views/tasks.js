@@ -207,8 +207,9 @@ window.MySpace.Views = window.MySpace.Views || {};
         const tk = NS.Store.getState().tasks.find((t) => t.id === btn.getAttribute('data-del-task'));
         if (tk) {
           NS.Modals.confirmDelete(`Task: "${tk.name}"`, () => {
-            NS.Store.deleteTask(tk.id);
-            NS.Modals.toast('Task deleted');
+            NS.Store.deleteTask(tk.id)
+              .then(() => NS.Modals.toast('Task deleted'))
+              .catch(() => {});
           });
         }
       });
