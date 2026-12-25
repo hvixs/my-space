@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>my space — a little space for my everyday life</title>
+  <meta name="description" content="MY SPACE — a cozy, aesthetic personal life management organizer for calendar, finance, tasks, and notes." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Inter:wght@300;400;500;600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- HEADER -->
+    <header class="site-header" id="site-header">
+      <div class="header-top-actions">
+        <button class="icon-pill-btn" id="btn-global-search" type="button" title="Search (Ctrl+K)" aria-label="Search">
+          <span class="icon-slot" data-icon="search"></span>
+          <span class="btn-label-desktop">Search</span>
+        </button>
+        <button class="icon-pill-btn" id="btn-open-settings" type="button" title="Settings" aria-label="Settings">
+          <span class="icon-slot" data-icon="settings"></span>
+          <span class="btn-label-desktop">Settings</span>
+        </button>
+      </div>
+
+      <div class="brand-lockup">
+        <span class="brand-doodle brand-doodle-left" aria-hidden="true" id="brand-doodle-left"></span>
+        <div class="brand-text">
+          <h1 class="brand-title">my space</h1>
+          <p class="brand-subtitle">a little space for my everyday life</p>
+        </div>
+        <span class="brand-doodle brand-doodle-right" aria-hidden="true" id="brand-doodle-right"></span>
+      </div>
+
+      <div class="header-meta">
+        <span id="header-greeting" class="header-greeting">Good afternoon</span>
+        <span class="meta-dot" aria-hidden="true">·</span>
+        <span id="header-date" class="header-date">Friday, 25 December 2026</span>
+      </div>
+    </header>
+
+    <!-- NAVIGATION -->
+    <nav class="main-nav" aria-label="Primary navigation">
+      <div class="nav-inner" id="main-nav-list">
+        <button class="nav-tab active" data-tab="home" type="button">
+          <span class="nav-icon" data-icon="home"></span>
+          <span>Home</span>
+        </button>
+        <button class="nav-tab" data-tab="calendar" type="button">
+          <span class="nav-icon" data-icon="calendar"></span>
+          <span>Calendar</span>
+        </button>
+        <button class="nav-tab" data-tab="finance" type="button">
+          <span class="nav-icon" data-icon="wallet"></span>
+          <span>Finance</span>
+        </button>
+        <button class="nav-tab" data-tab="tasks" type="button">
+          <span class="nav-icon" data-icon="checkSquare"></span>
+          <span>Tasks</span>
+        </button>
+        <button class="nav-tab" data-tab="notes" type="button">
+          <span class="nav-icon" data-icon="notebook"></span>
+          <span>Notes</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- DAILY OVERVIEW BAR -->
+    <div class="daily-overview-wrap">
+      <div class="daily-overview-bar" id="daily-overview-bar">
+        <span class="overview-sparkle" id="overview-sparkle"></span>
+        <span class="overview-text" id="overview-text">Today: loading your little space…</span>
+      </div>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content" id="main-content" tabindex="-1"></main>
+
+    <!-- SUBTLE FOOTER -->
+    <footer class="site-footer">
+      <span id="footer-doodle"></span>
+      <span>my space · saved locally on your device · Europe/Kyiv time</span>
+    </footer>
+  </div>
+
+  <!-- FLOATING QUICK ADD BUTTON -->
+  <div class="quick-add-wrapper" id="quick-add-wrapper">
+    <div class="quick-add-menu" id="quick-add-menu" hidden>
+      <button type="button" class="quick-add-item" data-quick="event">
+        <span class="qa-dot dot-blue"></span>
+        <span class="qa-icon" data-icon="calendarPlus"></span>
+        <span>Event</span>
+      </button>
+      <button type="button" class="quick-add-item" data-quick="task">
+        <span class="qa-dot dot-sage"></span>
+        <span class="qa-icon" data-icon="checkCircle"></span>
+        <span>Task</span>
+      </button>
+      <button type="button" class="quick-add-item" data-quick="transaction">
+        <span class="qa-dot dot-yellow"></span>
+        <span class="qa-icon" data-icon="wallet"></span>
+        <span>Transaction</span>
+      </button>
+      <button type="button" class="quick-add-item" data-quick="note">
+        <span class="qa-dot dot-lavender"></span>
+        <span class="qa-icon" data-icon="feather"></span>
+        <span>Note</span>
+      </button>
+    </div>
+    <button type="button" class="fab-quick-add" id="btn-quick-add" aria-label="Quick add" aria-expanded="false">
+      <span class="fab-plus" data-icon="plus"></span>
+      <span class="fab-label">Quick add</span>
+    </button>
+  </div>
+
+  <!-- MODAL ROOT -->
+  <div class="modal-backdrop" id="modal-backdrop" hidden>
+    <div class="modal-dialog" id="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-title">Title</h2>
+        <button type="button" class="modal-close" id="modal-close" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <!-- SCRIPTS (ordered cleanly for zero-build & file:// compatibility) -->
+  <script src="js/utils.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/modals.js"></script>
+  <script src="js/views/home.js"></script>
+  <script src="js/views/calendar.js"></script>
+  <script src="js/views/finance.js"></script>
+  <script src="js/views/tasks.js"></script>
+  <script src="js/views/notes.js"></script>
+  <script src="js/views/settings.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
