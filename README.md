@@ -2,7 +2,9 @@
 
 *a little space for my everyday life*
 
-A cozy, aesthetic personal life management web app built with HTML, CSS, and vanilla JavaScript. Works straight in the browser with zero build step and saves all data locally in `localStorage`.
+A cozy, aesthetic personal life management web app built with HTML, CSS, and vanilla JavaScript. Hosted on GitHub Pages with optional **Firebase Authentication + Cloud Firestore** real-time cross-device sync (free Spark plan, zero build step).
+
+See [`FIREBASE_SETUP.md`](./FIREBASE_SETUP.md) for connecting your own Firebase project and applying [`firestore.rules`](./firestore.rules).
 
 ## Features
 
