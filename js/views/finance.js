@@ -53,11 +53,15 @@ window.MySpace.Views = window.MySpace.Views || {};
         root.querySelector('#bd-cancel').addEventListener('click', NS.Modals.closeModal);
         root.querySelector('#budget-form').addEventListener('submit', (e) => {
           e.preventDefault();
-          NS.Store.setMonthlyBudget(Number(root.querySelector('#bd-monthly').value) || 0);
+          const monthly = Number(root.querySelector('#bd-monthly').value) || 0;
+          const catMap = {};
           root.querySelectorAll('[data-cat-budget]').forEach((inp) => {
-            NS.Store.setCategoryBudget(inp.getAttribute('data-cat-budget'), Number(inp.value) || 0);
+            const val = Number(inp.value) || 0;
+            if (val > 0) catMap[inp.getAttribute('data-cat-budget')] = val;
           });
-          NS.Modals.toast('Budgets saved');
+          NS.Store.setBudgets(monthly, catMap)
+            .then(() => NS.Modals.toast('Budgets saved'))
+            .catch(() => {});
           NS.Modals.closeModal();
         });
       },
@@ -350,8 +354,9 @@ window.MySpace.Views = window.MySpace.Views || {};
         const tx = NS.Store.getState().transactions.find((t) => t.id === btn.getAttribute('data-del-tx'));
         if (tx) {
           NS.Modals.confirmDelete(`Transaction: "${tx.description || tx.category}" (${formatCurrency(tx.amount)})`, () => {
-            NS.Store.deleteTransaction(tx.id);
-            NS.Modals.toast('Transaction deleted');
+            NS.Store.deleteTransaction(tx.id)
+              .then(() => NS.Modals.toast('Transaction deleted'))
+              .catch(() => {});
           });
         }
       });
