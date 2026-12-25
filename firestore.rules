@@ -1,0 +1,108 @@
+rules_version = '2';
+
+// =============================================================================
+// MY SPACE — Firestore Security Rules
+// =============================================================================
+// Single-owner personal productivity app security model:
+// 1. Unauthenticated visitors have ZERO read or write access to any data.
+// 2. Authenticated users can ONLY read/write documents under their own UID.
+// 3. Optional extra hardening (RECOMMENDED for single-owner app):
+//    Replace `true` in isOwnerAllowed() with:
+//    `request.auth.uid == 'PASTE_YOUR_FIREBASE_UID_HERE'`
+// 4. Every document has basic schema and field-size validation.
+// 5. All other paths are explicitly denied.
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwnerAllowed(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+      // Extra single-owner lock (optional, recommended):
+      // return isSignedIn() && request.auth.uid == uid && request.auth.uid == 'YOUR_FIREBASE_UID';
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    // ---- User profile (settings, monthlyGoal, financeConfig, quickNoteDraft) ----
+    match /users/{uid}/meta/profile {
+      allow read: if isOwnerAllowed(uid);
+      allow create, update: if isOwnerAllowed(uid)
+        && request.resource.data.keys().size() <= 16
+        && isOptionalString(request.resource.data.get('quickNoteDraft', null), 20000);
+      allow delete: if isOwnerAllowed(uid);
+    }
+
+    // ---- Calendar Events ----
+    match /users/{uid}/events/{eventId} {
+      allow read: if isOwnerAllowed(uid);
+      allow create, update: if isOwnerAllowed(uid)
+        && request.resource.data.id is string
+        && isValidString(request.resource.data.title, 300)
+        && isValidString(request.resource.data.date, 16)
+        && isOptionalString(request.resource.data.get('description', null), 5000)
+        && isOptionalString(request.resource.data.get('category', null), 80)
+        && isOptionalString(request.resource.data.get('color', null), 30);
+      allow delete: if isOwnerAllowed(uid);
+    }
+
+    // ---- Tasks ----
+    match /users/{uid}/tasks/{taskId} {
+      allow read: if isOwnerAllowed(uid);
+      allow create, update: if isOwnerAllowed(uid)
+        && request.resource.data.id is string
+        && isValidString(request.resource.data.name, 300)
+        && isOptionalString(request.resource.data.get('description', null), 5000)
+        && isOptionalString(request.resource.data.get('dueDate', null), 16)
+        && request.resource.data.status in ['To do', 'In progress', 'Done']
+        && request.resource.data.priority in ['Low', 'Medium', 'High'];
+      allow delete: if isOwnerAllowed(uid);
+    }
+
+    // ---- Finance Transactions ----
+    match /users/{uid}/transactions/{txId} {
+      allow read: if isOwnerAllowed(uid);
+      allow create, update: if isOwnerAllowed(uid)
+        && request.resource.data.id is string
+        && request.resource.data.type in ['income', 'expense']
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 0
+        && request.resource.data.amount <= 1000000000
+        && isValidString(request.resource.data.date, 16)
+        && isValidString(request.resource.data.category, 100)
+        && isOptionalString(request.resource.data.get('description', null), 1000);
+      allow delete: if isOwnerAllowed(uid);
+    }
+
+    // ---- Notes ----
+    match /users/{uid}/notes/{noteId} {
+      allow read: if isOwnerAllowed(uid);
+      allow create, update: if isOwnerAllowed(uid)
+        && request.resource.data.id is string
+        && isValidString(request.resource.data.title, 300)
+        && request.resource.data.type in ['text', 'checklist']
+        && isOptionalString(request.resource.data.get('content', null), 30000)
+        && isOptionalString(request.resource.data.get('category', null), 80)
+        && isOptionalString(request.resource.data.get('color', null), 30)
+        && request.resource.data.pinned is bool
+        && request.resource.data.items is list
+        && request.resource.data.items.size() <= 500;
+      allow delete: if isOwnerAllowed(uid);
+    }
+
+    // ---- Default deny everything else ----
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
