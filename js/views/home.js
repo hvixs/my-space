@@ -59,7 +59,7 @@ window.MySpace.Views = window.MySpace.Views || {};
           <button type="button" class="btn btn-sage btn-sm" id="home-add-task">+ Add task</button>
         </div>`;
 
-    const quickDraft = localStorage.getItem('my_space_quick_note_draft') || '';
+    const quickDraft = state.quickNoteDraft || '';
 
     container.innerHTML = `
       <div class="home-grid">
@@ -210,11 +210,11 @@ window.MySpace.Views = window.MySpace.Views || {};
 
     const qn = container.querySelector('#home-quick-note');
     qn?.addEventListener('input', () => {
-      localStorage.setItem('my_space_quick_note_draft', qn.value);
+      NS.Store.setQuickNoteDraft(qn.value);
     });
     container.querySelector('#home-clear-qn')?.addEventListener('click', () => {
       qn.value = '';
-      localStorage.removeItem('my_space_quick_note_draft');
+      NS.Store.setQuickNoteDraft('');
     });
     container.querySelector('#home-save-qn')?.addEventListener('click', () => {
       const text = qn.value.trim();
@@ -230,10 +230,11 @@ window.MySpace.Views = window.MySpace.Views || {};
         category: 'Ideas',
         color: '#EFE2AE',
         pinned: false,
-      });
-      qn.value = '';
-      localStorage.removeItem('my_space_quick_note_draft');
-      NS.Modals.toast('Saved to your Notes corner');
+      }).then(() => {
+        qn.value = '';
+        NS.Store.setQuickNoteDraft('');
+        NS.Modals.toast('Saved to your Notes corner');
+      }).catch(() => {});
     });
   }
 
